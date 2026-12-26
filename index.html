@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ATLAS</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#09090F">
+<meta name="claude:search" content="ATLAS é a prévia roxa de um app de rotina: agenda com assistente e lembretes, hábitos, metas, avisos, sequência, medalhas, peso e anotações de academia.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif}
+body{background:#09090F;color:#fff;line-height:1.45}
+main{max-width:480px;margin:auto;padding:20px 20px 50px}
+h1{font-size:27px;text-align:center;margin-bottom:14px}h2{font-size:17px;margin:6px 0 12px}
+p,small{color:#A9A4B5;font-size:13px;display:block}.c{text-align:center;padding-top:8vh}.c p{font-size:15px;margin-bottom:12px}
+.logo{width:76px;height:76px;border-radius:23px;background:#9B72F2;font-size:48px;font-weight:900;display:grid;place-items:center;margin:0 auto 18px}
+.brand{font-size:28px;font-weight:900;letter-spacing:5px;text-align:center}
+.card{background:#15131F;border:1px solid #302A40;border-radius:16px;padding:16px;margin-bottom:13px}
+label{display:block;color:#C7C1D3;font-size:13px;font-weight:600;margin-bottom:12px;text-align:left}
+input{display:block;width:100%;background:#0D0B14;border:1px solid #302A40;border-radius:11px;padding:13px;color:#fff;font-size:16px;margin-top:7px}
+button{background:#9B72F2;color:#fff;border:1px solid #9B72F2;border-radius:13px;padding:13px 16px;font-size:15px;font-weight:800;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #fff}
+.w{width:100%;margin-top:8px}.sec{background:#211B30;color:#9B72F2}
+.row{display:flex;gap:10px;align-items:center}.row>div{flex:1;overflow-wrap:anywhere}
+.mini{background:#15131F;border-color:#302A40;padding:8px 13px}.del{background:none;border:0;color:#F28A9A;font-size:12px}
+.off{background:none}.head{margin-bottom:22px}.head h1{flex:1;margin:0;font-size:22px}
+.menu{position:fixed;inset:0;background:#0009;z-index:2}.menu>div{width:82%;max-width:340px;height:100%;overflow:auto;background:#100E18;padding:38px 20px}
+.menu .item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #302A40;border-radius:0}
+.msg{background:#211B30;border-radius:14px;padding:10px 13px;margin-bottom:8px;font-size:14px}.eu{background:#9B72F2;margin-left:40px}
+.top{position:sticky;top:env(safe-area-inset-top,0px);background:#09090F;padding:8px 0;margin-bottom:14px}.top .brand{flex:1;font-size:22px}
+.msg{white-space:pre-line;width:fit-content;max-width:88%}.msg.eu{margin-left:auto}
+.bar{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;display:flex;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:#09090F}.bar input{margin:0;border-radius:24px}main:has(.bar){padding-bottom:100px}
+.big{font-size:46px;font-weight:900;color:#9B72F2}
+#aviso{position:fixed;inset:0;background:#09090Ff2;display:none;place-content:center;padding:28px;text-align:center;z-index:5}
+#leitor{display:none;position:fixed;inset:0;overflow:auto;background:#09090F;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 12px;z-index:4}canvas{display:block;width:100%;margin-top:10px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="aviso" role="alertdialog"><div class="logo">A</div><h1 id="av"></h1><button data-a="ok">Entendi</button></div>
+<div id="leitor"><button class="w" data-a="fechar">Fechar</button><div id="paginas"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+let D={user:null,habits:[],goals:[],events:[],notices:[],weightEnabled:null,weights:[],gym:[],reminderMinutes:30,done:{},fired:{}};
+try{Object.assign(D,JSON.parse(localStorage.getItem('ATLAS_V1_DATA')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('ATLAS_V1_DATA',JSON.stringify(D))}catch(e){}};
+const key=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const E=t=>String(t??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=id=>document.getElementById(id),V=id=>$(id).value.trim();
+let page=D.user?'home':'start',menu=false,note='',pend=null;
+const chat=[['Olá, eu sou o Atlas. Você pode me usar para agendar suas coisas e organizar seus objetivos. Como posso ajudar?']];
+
+const btn=(t,a,c='w')=>`<button class="${c}" data-a="${a}">${t}</button>`;
+const fld=(t,id,ph='',type='text',val='')=>`<label>${t}<input id="${id}" type="${type}" placeholder="${ph}" value="${E(val)}"></label>`;
+const card=h=>`<div class="card">${h}</div>`;
+const item=(t,sub,right='')=>card(`<div class="row"><div><b>${E(t)}</b><small>${E(sub)}</small></div>${right}</div>`);
+const check=(on,a)=>`<button class="mini ${on?'':'off'}" data-a="${a}" aria-pressed="${on}">${on?'✓':'○'}</button>`;
+const items=[['Agenda','agenda'],['Hábitos diários','habits'],['Metas mensais','monthly'],['Metas anuais','annual'],['Avisos diários','notices'],['Sequência','streak'],['Medalhas','medals'],['Controle de peso','weight'],['Anotações de academia','gym'],['Estudos','study']];
+const dias=fn=>{let n=0,d=new Date();if(!fn(d))d.setDate(d.getDate()-1);while(n<366&&fn(d)){n++;d.setDate(d.getDate()-1)}return n};
+const count=(d,h)=>(D.done[key(d)]||[]).filter(i=>i==h.id).length;
+const has=(d,h)=>count(d,h)>=(h.n||1),on=(h,d)=>!h.days||h.days.includes(d.getDay());
+const seq=hs=>{let n=0,d=new Date();for(let i=0;i<366;i++,d.setDate(d.getDate()-1)){const a=hs.filter(h=>on(h,d));if(!a.length)continue;if(a.every(h=>has(d,h)))n++;else if(i)break}return n};
+const geral=()=>seq(D.habits);
+const views={
+study:()=>{const l=[...(D.studies||[])].sort((a,b)=>b.date.localeCompare(a.date)),ano=key().slice(0,4);let mes='';
+ return card('<h2>Adicionar estudo</h2>'+fld('PDF que você estudou','pdf','','file')+fld('Matéria (opcional)','mat','Ex.: Matemática')+fld('Data do estudo','sd','','date',key())+btn('Salvar estudo','study-add'))+
+ card(`<div class="big">${l.filter(e=>e.date.startsWith(ano)).length}</div><p>PDFs estudados em ${ano}</p>`)+
+ (l.map(e=>{const m=e.date.slice(0,7),h=m!=mes?`<h2>${MES[+m.slice(5)-1].replace('marco','março')} de ${m.slice(0,4)}</h2>`:'';mes=m;return h+item(e.title,(e.mat?e.mat+', ':'')+e.date.split('-').reverse().join('/'),btn('Abrir','study-open:'+e.id,'mini')+btn('Excluir','study-del:'+e.id,'del'))}).join('')||'<p>Nenhum estudo salvo ainda.</p>')},
+start:()=>`<div class="c"><div class="logo">A</div><div class="brand">ATLAS</div><br><h1>Seu próximo passo começa aqui.</h1><p>Organize sua rotina, acompanhe seus objetivos e construa uma versão melhor de si mesmo, um dia de cada vez.</p>${btn('Começar','go:profile')}</div>`,
+profile:()=>`<div class="c"><div class="logo">A</div>${fld('Como posso te chamar?','nome','Seu primeiro nome')}${btn('Continuar','profile')}</div>`,
+welcome:()=>`<div class="c"><div class="logo">A</div><h1>Olá, ${E(D.user.name)}! Sou o Atlas.</h1><p>Estou aqui para ajudar você a organizar seus compromissos, lembrar do que é importante e acompanhar sua evolução.</p>${btn('Continuar','go:chat')}</div>`,
+home:()=>`<div class="c"><div class="logo">A</div><div class="brand">ATLAS</div><br><h1>Olá, ${E(D.user.name)}!</h1>${resumo()}${btn('Continuar','go:chat')}</div>`,
+chat:()=>`<div class="row top">${btn('☰','menu','mini')}<div class="brand">ATLAS</div><span style="width:44px"></span></div>`+chat.map(([t,eu])=>`<div class="msg ${eu?'eu':''}">${E(t)}</div>`).join('')+(opts||chat.length==1?[['Agendamento','ag'],['Hábitos','hab'],['Metas','meta']].map(([t,k])=>btn(t,'opt:'+k,'w sec')).join(''):'')+`<div class="bar"><input id="ask" aria-label="Mensagem para o Atlas" placeholder="Peça algo ao Atlas">${btn('↑','ask','mini')}</div>`,
+agenda:()=>btn('Pedir ao Atlas','go:chat')+'<br><br>'+
+ `<h2>Lembrete</h2><div class="row">${[30,60].map(n=>btn(n==30?'30 minutos antes':'1 hora antes','rem:'+n,D.reminderMinutes==n?'mini':'mini off')).join('')}</div><br>`+
+ card('<h2>Adicionar manualmente</h2>'+fld('O que você precisa fazer?','t','Ex.: Dentista')+fld('Data','d','','date')+fld('Horário','h','','time')+btn('Salvar na agenda','event'))+
+ '<h2>Próximos compromissos</h2>'+(D.events.map(e=>item(e.title,`${e.date.split('-').reverse().join('/')} às ${e.time}, lembrete ${e.reminder} min antes`,btn('Excluir','del:events:'+e.id,'del'))).join('')||'<p>Sua agenda ainda está vazia.</p>'),
+habits:()=>card('<h2>Criar hábito</h2>'+fld('Nome do hábito','t','Ex.: Ler 10 páginas')+fld('Horário de lembrete','h','','time','08:00')+btn('Adicionar hábito','habit'))+`<p>${D.habits.filter(h=>has(new Date(),h)).length} de ${D.habits.length} hábitos concluídos hoje</p><br>`+D.habits.map(h=>item(h.title,`Sequência: ${seq([h])} dias 🔥 · ${h.time}`,`<button class="mini ${has(new Date(),h)?'':'off'}" data-a="done:${h.id}">${has(new Date(),h)?'✓':count(new Date(),h)+'/'+(h.n||1)}</button>`+exc('habits',h.id))).join(''),
+monthly:()=>goals('monthly','mensal'),annual:()=>goals('annual','anual'),
+notices:()=>card('<h2>Criar aviso</h2>'+fld('Aviso','t','Ex.: Beber água')+fld('Horário','h','','time','09:00')+btn('Salvar aviso','notice'))+D.notices.map(n=>item(n.title,'Todo dia às '+n.time,btn('Excluir','del:notices:'+n.id,'del'))).join(''),
+streak:()=>card(`<h2>Sequência geral</h2><div class="big">${geral()} 🔥</div><p>Dias seguidos completando todos os hábitos.</p>`)+D.habits.map(h=>item(h.title,seq([h])+' dias 🔥')).join(''),
+medals:()=>[3,7,15,30,60,100,365].map(n=>item((geral()>=n?'🏅 ':'🔒 ')+n+' dias de sequência geral',geral()>=n?'Conquista desbloqueada':`Faltam ${n-geral()} dias`)).join('')+D.goals.filter(g=>g.period=='annual'&&g.done).map(g=>item('🏆 Meta anual concluída',g.title)).join(''),
+weight:()=>D.weightEnabled!==true?card(`<h2>Acompanhar seu peso?</h2><p>Registre seu peso durante o ano e observe sua evolução.</p>${btn('Sim, quero','w:1')}${btn('Agora não','w:0','w sec')}`):card(fld('Peso em kg','kg','Ex.: 72,5')+btn('Salvar peso','weight'))+(D.weights.length?card('<h2>Evolução registrada</h2><div class="row" style="align-items:flex-end;height:130px">'+D.weights.slice(-8).map((w,_,a)=>{const v=a.map(x=>x.weight),mi=Math.min(...v),ma=Math.max(...v);return`<div style="text-align:center"><div style="height:${ma==mi?55:28+(w.weight-mi)/(ma-mi)*70}px;background:#9B72F2;border-radius:5px"></div><small>${w.weight}</small></div>`}).join('')+'</div>'):'')+[...D.weights].reverse().map(w=>item(w.weight+' kg',w.date.split('-').reverse().join('/'),exc('weights',w.id))).join(''),
+gym:()=>card('<h2>Registrar treino</h2>'+fld('Exercício','t','Ex.: Supino')+fld('Carga (kg)','load','20')+fld('Séries','sets','3')+fld('Repetições','reps','12')+fld('Observações','obs','Como foi?')+btn('Salvar anotação','gym'))+[...D.gym].reverse().map(g=>item(g.exercise,`${g.load||'-'} kg · ${g.sets||'-'} séries · ${g.reps||'-'} repetições. ${g.notes||''}`,exc('gym',g.id))).join('')};
+const exc=(k,id)=>btn('Excluir','del:'+k+':'+id,'del');
+function resumo(){
+ const ev=D.events.filter(e=>e.date==key()),hb=D.habits.filter(h=>on(h,new Date())&&!has(new Date(),h));
+ return card('<h2>Seu dia</h2>'+(ev.map(e=>`<p>${e.time} ${E(e.title)}</p>`).join('')||'<p>Nenhum compromisso hoje.</p>')+(hb.length?`<p>Hábitos pendentes: ${E(hb.map(h=>h.title).join(', '))}</p>`:''));
+}
+function goals(p,n){return card(`<h2>Criar meta ${n}</h2>`+fld('Qual é sua meta?','t','Ex.: Ler 12 livros')+btn('Adicionar meta','goal:'+p))+(D.goals.filter(g=>g.period==p).map(g=>item(g.title,g.done?'Concluída':'Em andamento',check(g.done,'goal-ok:'+g.id)+exc('goals',g.id))).join('')||'<p>Nenhuma meta cadastrada ainda.</p>')}
+
+function render(){
+ D.events.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+ const it=items.find(i=>i[1]==page);
+ $('app').innerHTML=(it?`<div class="row head">${btn('‹','go:chat','mini')}<h1>${it[0]}</h1><span style="width:40px"></span></div>`:'')+(note?`<div class="msg" role="status">${E(note)}</div>`:'')+views[page]()+(menu?`<div class="menu" data-a="menu"><div><div class="brand">ATLAS</div><br>${btn('Conversar com o Atlas ›','go:chat','item')}${items.map(([t,p])=>btn(t+' ›','go:'+p,'item')).join('')}</div></div>`:'');
+ if(page=='chat')scrollTo(0,chat.length>1?document.body.scrollHeight:0);
+}
+
+/* Estudos: o PDF fica no IndexedDB deste aparelho */
+const banco=()=>new Promise((ok,no)=>{const r=indexedDB.open('atlas',1);r.onupgradeneeded=()=>r.result.createObjectStore('pdfs');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const pdfs=async(modo,fn)=>{const db=await banco();return new Promise((ok,no)=>{const t=db.transaction('pdfs',modo),r=fn(t.objectStore('pdfs'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})};
+async function addStudy(){
+ const f=$('pdf').files[0],mat=V('mat'),date=V('sd')||key();
+ if(!f||!/\.pdf$/i.test(f.name)&&f.type!='application/pdf'){note='Escolha um arquivo PDF.';return render()}
+ const id=uid();
+ try{await pdfs('readwrite',o=>o.put(f,id));note='Estudo salvo.'}catch(e){note='Salvei o registro, mas o arquivo não coube neste aparelho.'}
+ (D.studies=D.studies||[]).push({id,title:f.name.replace(/\.pdf$/i,''),mat,date});save();render();
+}
+async function abrir(id){
+ const box=$('leitor'),pg=$('paginas');box.style.display='block';pg.textContent='Abrindo…';
+ try{const f=await pdfs('readonly',o=>o.get(id));
+  const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;pg.textContent='';
+  for(let i=1;i<=doc.numPages&&box.style.display=='block';i++){const p=await doc.getPage(i),v=p.getViewport({scale:1.6}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;pg.append(c);await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise}
+ }catch(e){pg.textContent='Não consegui abrir este PDF neste aparelho.'}
+}
+
+/* Pedidos em português */
+const plano=o=>[...o].map(c=>c.normalize('NFD')[0]).join('').toLowerCase();
+const MES=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const VERBO=/^\s*(?:atlas[, ]*)?(?:por favor[, ]*)?(?:eu )?(?:(?:quero|preciso|gostaria de|pode|voce pode) )?(?:(?:fazer|criar) )?(?:(?:um|uma|novo|nova) )?(?:agendamento|agend\w*|marc(?:a|ar|que)\b|me lembr\w*|me avis\w*|lembrete|anot\w+|tenho)(?: (?:ai|pra mim|para mim))?/;
+function entender(o){
+ o=o.normalize('NFC');const n=plano(o),cut=[];
+ const find=r=>{const m=n.match(r);if(m)cut.push([m.index,m.index+m[0].length]);return m};
+ const now=new Date(),day=a=>{const d=new Date();d.setDate(d.getDate()+a);return d};let d=null,h=null,m;
+ const date=(dd,mm,yy)=>{let x=new Date(yy||now.getFullYear(),mm??now.getMonth(),dd);if(!yy&&key(x)<key())x=new Date(now.getFullYear()+(mm!=null),mm??now.getMonth()+1,dd);return x.getDate()==dd?x:null};
+ const A='(?:(?:para|pra|pro|no|na|do|em)(?: o)? )?';
+ if(find(/\bdepois de amanha\b/))d=day(2);else if(find(/\bamanha\b/))d=day(1);else if(find(/\bhoje\b/))d=day(0);
+ else if(m=find(/\bdaqui (?:a )?(\d+) (dia|semana)s?\b/))d=day(m[1]*(m[2]=='dia'?1:7));
+ else if(m=find(RegExp('\\b'+A+'(?:dia )?(\\d{1,2}) (?:de )?('+MES.join('|')+')(?: de (\\d{4}))?\\b')))d=date(+m[1],MES.indexOf(m[2]),+m[3]);
+ else if(m=find(RegExp('\\b'+A+'(?:dia )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?')))d=date(+m[1],m[2]-1,+m[3]);
+ else if(m=find(RegExp('\\b'+A+'dia (\\d{1,2})\\b')))d=date(+m[1]);
+ else if(m=find(RegExp('\\b'+A+'(?:proxim[ao] )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira| feira)?(?: que vem)?\\b')))d=day((['domingo','segunda','terca','quarta','quinta','sexta','sabado'].indexOf(m[1])-now.getDay()+7)%7||7);
+ else if(find(/\bsemana que vem\b/))d=day(7);
+ const P='(?:(?:para|pra) )?';
+ if(m=find(RegExp('\\b'+P+'(?:(?:ao|as) )?meio[- ](dia|noite)( e meia)?\\b'))){h=(m[1]=='dia'?'12':'00')+(m[2]?':30':':00')}
+ else if(m=find(/\b(?:(?:para|pra) )?(?:as|a|pras) (\d{1,2})(?:[:h](\d{2})?)?(?: ?horas?)?( e meia)?( d[ae] (?:manha|tarde|noite))?|\b(\d{1,2})(?:[:h](\d{2})?| horas?| (?=d[ae] (?:manha|tarde|noite)))( e meia)?( ?d[ae] (?:manha|tarde|noite))?/)){
+  let H=+(m[1]||m[5]),M=m[3]||m[7]?30:+(m[2]||m[6]||0);if(/tarde|noite/.test(m[4]||m[8]||'')&&H<12)H+=12;if(H<24&&M<60)h=String(H).padStart(2,'0')+':'+String(M).padStart(2,'0')}
+ find(VERBO);
+ let t=[...o].filter((c,i)=>!cut.some(([a,b])=>i>=a&&i<b)).join('').replace(/\s+/g,' '),antes;
+ do{antes=t;t=t.replace(/^[ ,.:-]+|[ ,.!:-]+$/g,'').replace(/^(de|do|da|um|uma|o|a|meu|minha|para|pra|que|compromisso) /i,'').replace(/ (para|pra|pro|no|na|em|de|do|o|dia|às|as)$/i,'')}while(t!=antes);
+ return{t,d:d&&key(d),h};
+}
+function comando(x){
+ const n=plano(x).replace(/^\s*atlas[, ]*/,'').replace(/[?!.]+$/,'').trim();let m;
+ const br=e=>`• ${e.title}, ${e.date.split('-').reverse().join('/')} às ${e.time}`;
+ if(/^(oi|ola|ei|bom dia|boa tarde|boa noite|ajuda|menu|opcoes)$/.test(n)){flow=pend=null;opts=true;say('Como posso te ajudar?');return true}
+ if(/^(obrigad\w|valeu|vlw)$/.test(n)){say('De nada! Estou aqui.');return true}
+ if(/^(o que|oque|oq|quais|qual|mostr\w+|ver|list\w+)\b.*(tenho|agenda|compromisso)|^(minha agenda|agenda|meus compromissos)\b/.test(n)){const d=entender(n).d,l=D.events.filter(e=>d?e.date==d:e.date>=key());say(l.length?l.map(br).join('\n'):'Você não tem compromissos '+(d?'nesse dia.':'marcados.'));return true}
+ if(/estudei|meus estudos/.test(n)){const l=(D.studies||[]).filter(e=>e.date.startsWith(key().slice(0,4)));say(l.length?l.map(e=>`• ${e.title}, ${e.date.split('-').reverse().join('/')}`).join('\n'):'Você ainda não salvou estudos este ano.');return true}
+ if(/(meus|quais|mostr\w+|ver|list\w+).*habito/.test(n)){say(D.habits.map(h=>`• ${h.title} (${h.time})`).join('\n')||'Você ainda não tem hábitos.');return true}
+ if(/(minhas|quais|mostr\w+|ver|list\w+).*meta/.test(n)){say(D.goals.map(g=>`• ${g.title}${g.done?' ✓':''}`).join('\n')||'Você ainda não tem metas.');return true}
+ if(m=n.match(/^(?:apag\w+|exclu\w+|remov\w+|cancel\w+|desmarc\w+) (.+)/)){
+  const q=m[1].replace(/^((o|a|meu|minha|habito|meta|compromisso|agendamento|de|do|da) )+/,'');
+  const achados=['events','habits','goals'].flatMap(k=>D[k].filter(i=>plano(i.title).includes(q)).map(i=>[k,i]));
+  if(achados.length==1){const[k,v]=achados[0];D[k]=D[k].filter(i=>i!==v);say('Apaguei: '+v.title+'.')}
+  else say(achados.length?'Achei mais de um. Apague pelo menu:\n'+achados.map(a=>'• '+a[1].title).join('\n'):'Não achei nada com esse nome.');
+  flow=pend=null;return true}
+}
+function addEvent(title,date,time){
+ if(!title||!date||!time)return'Informe o compromisso, a data e o horário.';
+ if(new Date(date+'T'+time)<=new Date())return'Esse horário já passou.';
+ D.events.push({id:uid(),title,date,time,reminder:D.reminderMinutes});return'';
+}
+let flow=null,opts=false;
+const DS=['dom','seg','ter','qua','qui','sex','sáb'],NUM={uma:1,um:1,duas:2,dois:2,'três':3,tres:3,quatro:4,cinco:5,seis:6,sete:7};
+const SPREAD=[[],[1],[1,4],[1,3,5],[1,2,4,5],[1,2,3,4,5],[1,2,3,4,5,6],[0,1,2,3,4,5,6]];
+const say=t=>chat.push([t]);
+const num=t=>{const m=t.match(/\d+|\b(uma|um|duas|dois|três|tres|quatro|cinco|seis|sete)\b/);return m?+(NUM[m[0]]||m[0]):0};
+const horas=t=>[...t.matchAll(/(\d{1,2})(?:[:h](\d{2})?)?/g)].filter(m=>+m[1]<24&&+(m[2]||0)<60).map(m=>m[1].padStart(2,'0')+':'+(m[2]||'00'));
+function dias_(l){
+ if(/todo(s os)? dias?|semana (toda|inteira)/.test(l))return SPREAD[7];
+ const nomes=[/domingo/,/segunda/,/ter[çc]a/,/quarta/,/quinta/,/sexta/,/s[áa]bado/],d=nomes.map((r,i)=>r.test(l)?i:-1).filter(i=>i>=0);
+ return d.length?d:null;
+}
+function start(k){opts=false;pend=null;flow=null;
+ if(k=='ag'){pend={t:'',d:null,h:null};say('O que você quer agendar?')}
+ else{flow={k,t:'',ask:'t'};say(k=='hab'?'Qual hábito você quer adicionar?':'O que você quer adicionar como meta?')}
+}
+function habito(x,first){
+ const f=flow,l=x.toLowerCase();let m;
+ if(first){
+  if(m=l.match(/(\d+|uma|um|duas|três|quatro|cinco) (vez(es)?|x) (por|ao|no) dia/))f.n=num(m[1]);
+  if(m=l.match(/(\d+|uma|um|duas|três|quatro|cinco|seis|sete) (vez(es)?|x|dias) (por|na) semana/))f.days=SPREAD[num(m[1])];
+  f.days=dias_(l)||f.days;
+  if(m=l.match(/(às|as) \d.*$|\d{1,2}(h|:\d\d).*$/))f.times=horas(m[0]);
+  f.t=x.replace(/.*?h[áa]bitos?( de)?[: ]*/i,'').replace(/[ ,]*(\S+ (vez(es)?|x|dias) (por|ao|no|na) (dia|semana)|todos? (os )?dias?|(às|as) \d.*$|\d{1,2}(h|:\d\d).*$)/gi,'').trim();
+ }else if(f.ask=='t')f.t=x;
+ else if(f.ask=='n'){const n=num(l);if(n>0&&n<=10)f.n=n}
+ else if(f.ask=='days'){const n=num(l);f.days=dias_(l)||(n>0&&n<8?SPREAD[n]:null)}
+ else if(f.ask=='times')f.times=horas(l);
+ const q=(a,t)=>{f.ask=a;say(t)};
+ if(!f.t)return q('t','Qual hábito você quer adicionar?');
+ if(!f.n)return q('n','Quantas vezes por dia?');
+ if(!f.days)return q('days','Quantas vezes por semana? Pode dizer 3, “todos os dias” ou os dias (seg, quarta, sexta).');
+ if(!f.times||f.times.length!=f.n)return q('times',f.n==1?'Em que horário?':`Quais os ${f.n} horários? Ex.: ${['8h','14h','20h','10h'].slice(0,f.n).join(', ')}.`);
+ D.habits.push({id:uid(),title:f.t,time:f.times.join(', '),times:f.times,n:f.n,days:f.days});flow=null;
+ say(`Hábito criado: ${f.t}, ${f.n}x por dia (${f.times.join(', ')}), ${f.days.map(i=>DS[i]).join(', ')}.`);
+}
+function meta(x,first){
+ const f=flow,l=x.toLowerCase();
+ if(/anual|\bano\b/.test(l))f.p='annual';else if(/mensal|\bm[êe]s\b/.test(l))f.p='monthly';
+ if(first)f.t=x.replace(/.*?metas?( (anual|mensal))?( de)?[: ]*/i,'').trim();
+ else if(!f.t)f.t=x;
+ if(!f.t)return say('O que você quer adicionar como meta?');
+ if(!f.p)return say('Essa meta é mensal ou anual?');
+ D.goals.push({id:uid(),title:f.t,period:f.p,done:false});flow=null;
+ say(`Meta ${f.p=='annual'?'anual':'mensal'} criada: ${f.t}.`);
+}
+function atlas(x){
+ const l=x.toLowerCase().trim();let m;chat.push([x,1]);opts=false;
+ if(/^((oi|olá|ola|ei)[ ,]+)?atlas[ !?.,]*$/.test(l)){flow=pend=null;opts=true;return say('Como posso te ajudar?')}
+ if(/^cancela/.test(l)){flow=pend=null;return say('Tudo bem, cancelei.')}
+ if(comando(x))return;
+ const verbo=VERBO.test(plano(l));
+ if(flow&&!verbo)return flow.k=='hab'?habito(x):meta(x);
+ if(!pend&&!verbo){
+  if(/h[áa]bito/.test(l)){flow={k:'hab'};return habito(x,1)}
+  if(/\bmetas?\b/.test(l)){flow={k:'meta'};return meta(x,1)}
+  if(l.includes('peso')){if(m=l.match(/(\d+[,.]?\d*)\s*(kg|quilo)/)){const w=+m[1].replace(',','.');D.weights.push({id:uid(),weight:w,date:key()});D.weightEnabled=true;return say(w+' kg registrados.')}return say('Diga o peso, por exemplo: peso 72 kg.')}
+ }
+ flow=null;const p=entender(x);
+ if(!pend&&!verbo&&!p.d&&!p.h){opts=true;return say('Como posso te ajudar?')}
+ if(pend){if(pend.t&&pend.d&&/^\d{1,2}( e meia)?$/.test(l)&&parseInt(l)<24){p.h=String(parseInt(l)).padStart(2,'0')+(l.includes('meia')?':30':':00');p.t=''}p.t=pend.t||p.t;p.d=p.d||pend.d;p.h=p.h||pend.h}pend=p;
+ if(!p.t)return say('O que você quer agendar?');
+ if(!p.d)return say('Para qual dia? Ex.: amanhã, sexta ou 30/12.');
+ if(!p.h)return say('Qual horário? Ex.: às 17h.');
+ const t=p.t[0].toUpperCase()+p.t.slice(1),err=addEvent(t,p.d,p.h);
+ if(err){p.d=p.h=null;return say(err+' Diga outro dia e horário.')}
+ pend=null;say(`Agendado: ${t}, ${p.d.split('-').reverse().join('/')} às ${p.h}. Aviso ${D.reminderMinutes==30?'30 minutos':'1 hora'} antes.`);
+}
+
+let som;
+function ring(t){$('av').textContent=t;$('aviso').style.display='grid';
+ try{[0,.35,.7].forEach(s=>{const o=som.createOscillator();o.connect(som.destination);o.start(som.currentTime+s);o.stop(som.currentTime+s+.2)})}catch(e){}
+ try{navigator.vibrate([300,150,300])}catch(e){}
+ try{navigator.serviceWorker.ready.then(r=>r.showNotification('ATLAS',{body:t,icon:'icon-192.png'})).catch(()=>{})}catch(e){}}
+function tick(){
+ if($('aviso').style.display=='grid')return;const now=Date.now();
+ const due=[...D.events.map(e=>{const at=+new Date(e.date+'T'+e.time);return[e.id,at-e.reminder*6e4,at+6e4,`${e.title} às ${e.time}`]}),
+  ...[...D.notices,...D.habits.filter(h=>on(h,new Date())&&!has(new Date(),h)).flatMap(h=>(h.times||[h.time]).map(t=>({id:h.id+t,title:h.title,time:t})))].map(n=>{const at=+new Date(key()+'T'+n.time);return[n.id+key(),at,at+6e4,n.title]})]
+  .find(([id,a,b])=>!D.fired[id]&&now>=a&&now<b);
+ if(due){D.fired[due[0]]=1;save();ring(due[3])}
+}
+
+document.addEventListener('click',ev=>{
+ const el=ev.target.closest('[data-a]');if(!el||(el.className=='menu'&&ev.target!==el))return;
+ try{som=som||new AudioContext();som.resume()}catch(e){}
+ try{if(Notification.permission=='default')Notification.requestPermission()}catch(e){}
+ const[a,x,y]=el.dataset.a.split(':');
+ if(a=='ok'){$('aviso').style.display='none';return}
+ if((a=='del'||a=='study-del')&&el.textContent!='Confirmar'){el.textContent='Confirmar';return}
+ note='';
+ const need=()=>{if(V('t'))return true;note='Preencha o primeiro campo.'};
+ if(a=='go'){page=x;menu=false}
+ else if(a=='menu')menu=!menu;
+ else if(a=='profile'){if(!V('nome'))return;D.user={name:V('nome').split(' ')[0]};page='welcome'}
+ else if(a=='ask'){if(V('ask'))atlas(V('ask'))}
+ else if(a=='opt'){chat.push([{ag:'Agendamento',hab:'Hábitos',meta:'Metas'}[x],1]);start(x)}
+ else if(a=='rem')D.reminderMinutes=+x;
+ else if(a=='event')note=addEvent(V('t'),V('d'),V('h'))||'Adicionado à agenda.';
+ else if(a=='del')D[x]=D[x].filter(i=>i.id!=y);
+ else if(a=='habit'){if(need())D.habits.push({id:uid(),title:V('t'),time:V('h')||'08:00'})}
+ else if(a=='done'){const k=key(),l=D.done[k]||[];D.done[k]=l.filter(i=>i==x).length>=(D.habits.find(h=>h.id==x).n||1)?l.filter(i=>i!=x):[...l,x]}
+ else if(a=='goal'){if(need())D.goals.push({id:uid(),title:V('t'),period:x,done:false})}
+ else if(a=='goal-ok'){const g=D.goals.find(g=>g.id==x);g.done=!g.done}
+ else if(a=='notice'){if(need())D.notices.push({id:uid(),title:V('t'),time:V('h')||'09:00'})}
+ else if(a=='w')D.weightEnabled=x=='1';
+ else if(a=='weight'){const n=+V('kg').replace(',','.');if(n>=1&&n<=500)D.weights.push({id:uid(),weight:n,date:key()});else note='Peso inválido.'}
+ else if(a=='gym'){if(need())D.gym.push({id:uid(),exercise:V('t'),load:V('load'),sets:V('sets'),reps:V('reps'),notes:V('obs')})}
+ save();render();tick();
+});
+document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='ask')document.querySelector('[data-a=ask]').click()});
+setInterval(tick,1000);render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
